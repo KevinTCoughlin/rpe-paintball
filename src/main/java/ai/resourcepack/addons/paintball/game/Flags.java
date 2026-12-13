@@ -1,5 +1,6 @@
 package ai.resourcepack.addons.paintball.game;
 
+import ai.resourcepack.addons.paintball.api.event.PaintballFlagEvent;
 import ai.resourcepack.addons.paintball.config.Settings;
 import ai.resourcepack.addons.paintball.team.Team;
 import org.bukkit.FluidCollisionMode;
@@ -136,6 +137,7 @@ final class Flags {
             f.at = ground(where);
             f.returnAt = game.now + game.settings().flagReturnTicks;
             standing(f);
+            ApiEvents.flag(game, PaintballFlagEvent.Action.DROP, gp, f.team);
             announce("ctf-dropped", "hud-flag-dropped", f.team, gp, Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f);
         }
     }
@@ -151,6 +153,8 @@ final class Flags {
             if (f.state == State.DROPPED) {
                 if (s.flagReturnTicks > 0 && game.now >= f.returnAt) {
                     home(f);
+                    // Nobody touched it: the actor is null, and listeners can tell this from a teammate's return.
+                    ApiEvents.flag(game, PaintballFlagEvent.Action.RETURN, null, f.team);
                     announce("ctf-returned-auto", "hud-flag-returned", f.team, null, Sound.BLOCK_BEACON_DEACTIVATE, 1.2f);
                     continue;
                 }
@@ -168,6 +172,7 @@ final class Flags {
                     if (!carrying(gp)) take(f, gp, p);
                 } else if (f.state == State.DROPPED) {
                     home(f);
+                    ApiEvents.flag(game, PaintballFlagEvent.Action.RETURN, gp, f.team);
                     announce("ctf-returned", "hud-flag-returned", f.team, gp, Sound.BLOCK_BEACON_DEACTIVATE, 1.2f);
                 } else {
                     Flag theirs = carried(gp);
@@ -216,6 +221,7 @@ final class Flags {
         // No sights while carrying: a flag on your back and a scope at your eye do not go together.
         if (p instanceof Player player) game.aim(gp, player, false);
         follow(f);
+        ApiEvents.flag(game, PaintballFlagEvent.Action.PICKUP, gp, f.team);
         announce("ctf-taken", "hud-flag-taken", f.team, gp, Sound.BLOCK_NOTE_BLOCK_BELL, 1.4f);
     }
 
@@ -229,6 +235,8 @@ final class Flags {
         gp.stats.captures++;
         LivingEntity p = gp.body();
         if (p != null) game.fx.firework(p.getLocation().add(0, 1, 0), gp.paint);
+        // The point is counted. The match may end on it, and that event follows this one.
+        ApiEvents.flag(game, PaintballFlagEvent.Action.CAPTURE, gp, theirs.team);
         announce("ctf-captured", "hud-flag-captured", theirs.team, gp, Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f);
         game.captured(gp.team);
     }
