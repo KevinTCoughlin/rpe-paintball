@@ -203,6 +203,19 @@ screen is drawn by this plugin:
 `config.yml`'s `ui.hud` and `ui.scoreboard` point at other content ids to
 replace either; a replacement has to print the same values.
 
+## Developer Event API
+
+Other plugins hear a match through five Bukkit events in
+`ai.resourcepack.addons.paintball.api.event`: a hit, a kill, the moment play
+begins, the end, and each capture-the-flag change. They are synchronous and fired on the server thread. The paint has already
+counted, so a listener cannot cancel one. With no listener registered,
+nothing is built.
+
+Depend on the plugin jar as `compileOnly` (the server provides it at runtime)
+and list `RPEPaintball` under `depend` in your `plugin.yml`. How to listen,
+what each event carries (score, clock, paint, this match's kills and deaths),
+and `publishToMavenLocal` are in [docs/EVENT_API.md](docs/EVENT_API.md).
+
 ## Building
 
 ```

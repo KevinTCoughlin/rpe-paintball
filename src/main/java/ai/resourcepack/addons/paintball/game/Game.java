@@ -52,7 +52,8 @@ import java.util.UUID;
  * Everything runs on the main thread, ticked by {@link GameManager}. Other
  * plugins hear it through {@code ai.resourcepack.addons.paintball.api.event}:
  * a hit, a kill, the moment play begins, the end, and each capture-the-flag
- * change. With nobody listening, none of that is built or called.
+ * change. With nobody listening, none of that is built or called. A listener
+ * that throws, or a hit with no shooter, does not stop the rest of the tick.
  */
 public final class Game {
     public enum Phase { WAITING, FREEZE, LIVE, ENDED }
@@ -949,6 +950,9 @@ public final class Game {
      * and kill events fire once, at the moment the paint counts.
      */
     void hit(GamePlayer shooter, GamePlayer victim, Location at, Weapon weapon) {
+        // A null here is a caller that has lost track of the shot. It must not
+        // abort the rest of the tick, in a match or in practice.
+        if (shooter == null || victim == null || weapon == null) return;
         if (phase == Phase.WAITING) {
             practiceHit(shooter, victim, at, weapon);
             return;

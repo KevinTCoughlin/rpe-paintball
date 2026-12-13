@@ -127,6 +127,8 @@ final class Flags {
 
     /** {@code gp} was splatted or left: whatever flag they carried falls where they were. */
     void drop(GamePlayer gp) {
+        // A null carrier is not "every flag nobody is holding".
+        if (gp == null) return;
         for (Flag f : flags.values()) {
             if (f.carrier != gp) continue;
             LivingEntity p = gp.body();
@@ -137,6 +139,8 @@ final class Flags {
             f.at = ground(where);
             f.returnAt = game.now + game.settings().flagReturnTicks;
             standing(f);
+            // A quit has already marked them left, so the player on the event
+            // is null. The id and the name are still who dropped it.
             ApiEvents.flag(game, PaintballFlagEvent.Action.DROP, gp, f.team);
             announce("ctf-dropped", "hud-flag-dropped", f.team, gp, Sound.BLOCK_NOTE_BLOCK_BASS, 0.7f);
         }

@@ -44,7 +44,7 @@ final class MatchStreaks {
 
         boolean firstBlood = !blood;
         blood = true;
-        return new Result(killerStreak, multi, firstBlood, shutdown);
+        return new Result(killerStreak, multi, firstBlood, shutdown, victimStreak);
     }
 
     /** A new match: streaks, multi-kills, and first blood all start over. */
@@ -61,6 +61,10 @@ final class MatchStreaks {
         last.remove(id);
     }
 
-    record Result(int killerStreak, int multiKill, boolean firstBlood, boolean shutdown) {
+    /**
+     * What {@link PaintballKillEvent} publishes for one splat.
+     * {@code victimStreak} is the victim's streak before this death cleared it.
+     */
+    record Result(int killerStreak, int multiKill, boolean firstBlood, boolean shutdown, int victimStreak) {
     }
 }

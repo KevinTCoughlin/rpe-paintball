@@ -1,6 +1,7 @@
 plugins {
     id 'java'
     id 'com.gradleup.shadow' version '8.3.5'
+    id 'maven-publish'
 }
 
 group = 'ai.resourcepack.addons'
@@ -10,6 +11,10 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
     }
+    // The plugin jar is the shadow jar. These two are for the public event
+    // API: sources for an IDE, javadoc for the events and the types they use.
+    withSourcesJar()
+    withJavadocJar()
 }
 
 // Spigot or Paper, 1.21.11 and newer: the marker is fired by holding use (a
@@ -113,6 +118,10 @@ def engineJar = engineEnv
 dependencies {
     compileOnly 'org.spigotmc:spigot-api:1.21.4-R0.1-SNAPSHOT'
     compileOnly engineJar
+    // @NotNull and @Nullable on the public events. Retention is CLASS, so the
+    // jar does not need this at runtime: Kotlin and the IDE read it off the
+    // class file. The shadow jar already excludes the annotations jar.
+    compileOnly 'org.jetbrains:annotations:24.1.0'
     // PlaceholderAPI: compileOnly, since a server that wants the placeholders
     // has it, and the expansion is only loaded when it is there.
     compileOnly 'me.clip:placeholderapi:2.11.6'
@@ -174,6 +183,57 @@ jar {
     enabled = false
 }
 
+tasks.named('sourcesJar') {
+    archiveBaseName.set('RPE-paintball')
+}
+
+tasks.named('javadocJar') {
+    archiveBaseName.set('RPE-paintball')
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'UTF-8'
+    options.charSet = 'UTF-8'
+    // Missing tags on the game's own classes are not a failed build. Broken
+    // HTML and unknown tags still fail, so the event docs stay valid.
+    options.addStringOption('Xdoclint:all,-missing', '-quiet')
+}
+
 build {
-    dependsOn shadowJar
+    dependsOn shadowJar, sourcesJar, javadocJar
+}
+
+// ./gradlew publishToMavenLocal — the shadow jar, plus sources and javadoc.
+// Not part of build, and not a remote repository: a downstream plugin depends
+// on this as compileOnly, and the server supplies the jar at runtime.
+publishing {
+    publications {
+        paintball(MavenPublication) {
+            artifactId = 'paintball'
+            artifact shadowJar
+            artifact sourcesJar
+            artifact javadocJar
+            pom {
+                name = 'RPE Paintball'
+                description = 'Paintball for RP Engine, with public Bukkit events for hits, kills, matches, and flags.'
+                url = 'https://github.com/resourcepack-ai/rpe-paintball'
+                licenses {
+                    license {
+                        name = 'GNU General Public License v3.0 or later'
+                        url = 'https://www.gnu.org/licenses/gpl-3.0.html'
+                    }
+                }
+                developers {
+                    developer {
+                        name = 'ResourcePack AI'
+                        url = 'https://resourcepack.ai'
+                    }
+                }
+                scm {
+                    url = 'https://github.com/resourcepack-ai/rpe-paintball'
+                    connection = 'scm:git:https://github.com/resourcepack-ai/rpe-paintball.git'
+                }
+            }
+        }
+    }
 }

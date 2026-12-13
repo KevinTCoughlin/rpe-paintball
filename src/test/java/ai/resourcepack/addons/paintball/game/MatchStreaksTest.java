@@ -127,7 +127,9 @@ class MatchStreaksTest {
         for (int i = 0; i < PaintballKillEvent.SHUTDOWN_STREAK - 1; i++) {
             streaks.kill(victim, UUID.randomUUID(), i);
         }
-        assertFalse(streaks.kill(UUID.randomUUID(), victim, 100).shutdown());
+        MatchStreaks.Result early = streaks.kill(UUID.randomUUID(), victim, 100);
+        assertFalse(early.shutdown());
+        assertEquals(PaintballKillEvent.SHUTDOWN_STREAK - 1, early.victimStreak());
 
         MatchStreaks next = new MatchStreaks();
         UUID spree = UUID.randomUUID();
@@ -138,10 +140,12 @@ class MatchStreaksTest {
         }
         MatchStreaks.Result shut = next.kill(UUID.randomUUID(), spree, 100);
         assertTrue(shut.shutdown());
+        assertEquals(PaintballKillEvent.SHUTDOWN_STREAK, shut.victimStreak());
         assertEquals(1, shut.killerStreak());
         assertFalse(shut.firstBlood());
 
         MatchStreaks.Result after = next.kill(UUID.randomUUID(), spree, 101);
         assertFalse(after.shutdown());
+        assertEquals(0, after.victimStreak());
     }
 }

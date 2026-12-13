@@ -6,6 +6,8 @@ import ai.resourcepack.addons.paintball.game.Weapon;
 import ai.resourcepack.addons.paintball.team.Team;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -25,8 +27,18 @@ import java.util.UUID;
  * ticks) of the previous one, and a death starts it over: 2 is a Double
  * Kill, 3 a Triple Kill, 4 a Multi Kill, 5 an Ultra Kill, and 6 or more a
  * Monster Kill. {@link #isShutdown()} is true when the victim's own streak
- * was at least {@value #SHUTDOWN_STREAK}. {@link #isFirstBlood()} is true
- * only for the first kill of the match.
+ * was at least {@value #SHUTDOWN_STREAK}; {@link #getVictimStreak()} is that
+ * streak, including when it was too short to be a shutdown.
+ * {@link #isFirstBlood()} is true only for the first kill of the match.
+ *
+ * <p>The killer's {@link PaintballParticipant#getKills()} and the victim's
+ * {@link PaintballParticipant#getDeaths()} already include this splat. In a
+ * team mode {@link #getScore(Team)} is the team score after the kill. In a
+ * free for all both team scores are 0 and the player's kills are the score.
+ * There is no life pool: the victim respawns, and the death counter is the
+ * record of it.
+ *
+ * <p>The event is synchronous and is not cancellable.
  */
 public final class PaintballKillEvent extends PaintballEvent {
     /** Ticks that still belong to the same multi-kill. 20 ticks a second, so this is four seconds. */
@@ -44,74 +56,117 @@ public final class PaintballKillEvent extends PaintballEvent {
     private final int multiKill;
     private final boolean firstBlood;
     private final boolean shutdown;
+    private final int victimStreak;
 
-    public PaintballKillEvent(String arenaId, String arenaName, Mode mode, PaintballParticipant killer,
-            PaintballParticipant victim, Weapon weapon, int killerStreak, int multiKill, boolean firstBlood,
-            boolean shutdown) {
-        super(arenaId, arenaName, mode);
+    /**
+     * A kill whose victim streak, team score, and clock are zero.
+     * The match uses the constructor that sets them. {@code shutdown} is
+     * whatever the caller passes; it is not checked against the victim streak.
+     *
+     * @throws NullPointerException if the arena, the mode, either participant, or the weapon is null
+     * @throws IllegalArgumentException if an arena string is blank or a streak or the multi-kill is negative
+     */
+    public PaintballKillEvent(@NotNull String arenaId, @NotNull String arenaName, @NotNull Mode mode,
+            @NotNull PaintballParticipant killer, @NotNull PaintballParticipant victim, @NotNull Weapon weapon,
+            int killerStreak, int multiKill, boolean firstBlood, boolean shutdown) {
+        this(arenaId, arenaName, mode, killer, victim, weapon, killerStreak, multiKill, firstBlood, shutdown, 0, 0, 0, 0);
+    }
+
+    /**
+     * @param killerStreak kills by this killer since their last death, counting this one
+     * @param multiKill kills in the current quick run, counting this one
+     * @param firstBlood true only for the first kill of the match
+     * @param shutdown true when {@code victimStreak} was at least {@link #SHUTDOWN_STREAK}
+     * @param victimStreak the victim's streak before this death, 0 when they had none
+     * @param redScore red's score after this kill, or 0 in a free for all
+     * @param blueScore blue's score after this kill, or 0 in a free for all
+     * @param secondsRemaining whole seconds left on the match clock
+     * @throws NullPointerException if the arena, the mode, either participant, or the weapon is null
+     * @throws IllegalArgumentException if an arena string is blank or a number is negative
+     */
+    public PaintballKillEvent(@NotNull String arenaId, @NotNull String arenaName, @NotNull Mode mode,
+            @NotNull PaintballParticipant killer, @NotNull PaintballParticipant victim, @NotNull Weapon weapon,
+            int killerStreak, int multiKill, boolean firstBlood, boolean shutdown, int victimStreak, int redScore,
+            int blueScore, int secondsRemaining) {
+        super(arenaId, arenaName, mode, redScore, blueScore, secondsRemaining);
         this.killer = Objects.requireNonNull(killer, "killer");
         this.victim = Objects.requireNonNull(victim, "victim");
         this.weapon = Objects.requireNonNull(weapon, "weapon");
-        this.killerStreak = killerStreak;
-        this.multiKill = multiKill;
+        this.killerStreak = count(killerStreak, "killerStreak");
+        this.multiKill = count(multiKill, "multiKill");
         this.firstBlood = firstBlood;
         this.shutdown = shutdown;
+        this.victimStreak = count(victimStreak, "victimStreak");
     }
 
-    /** Who got the kill. The player inside may be null when they are a bot. */
-    public PaintballParticipant getKiller() {
+    /** Who got the kill. Never null. The player inside may be. */
+    public @NotNull PaintballParticipant getKiller() {
         return killer;
     }
 
-    public Player getKillerPlayer() {
+    /**
+     * The killer's player, or null when they are a bot or no longer online.
+     * Not safe to use off the server thread.
+     */
+    public @Nullable Player getKillerPlayer() {
         return killer.getPlayer();
     }
 
-    public UUID getKillerId() {
+    /** The killer's id. Set for a bot and for a player who has disconnected. */
+    public @NotNull UUID getKillerId() {
         return killer.getUniqueId();
     }
 
-    public String getKillerName() {
+    /** The killer's name. */
+    public @NotNull String getKillerName() {
         return killer.getName();
     }
 
+    /** True when a computer player got the kill. */
     public boolean isKillerBot() {
         return killer.isBot();
     }
 
     /** The killer's team, or null in a free for all. */
-    public Team getKillerTeam() {
+    public @Nullable Team getKillerTeam() {
         return killer.getTeam();
     }
 
-    /** Who was splatted. The player inside may be null when they are a bot. */
-    public PaintballParticipant getVictim() {
+    /** Who was splatted. Never null. The player inside may be. */
+    public @NotNull PaintballParticipant getVictim() {
         return victim;
     }
 
-    public Player getVictimPlayer() {
+    /**
+     * The victim's player, or null when they are a bot or no longer online.
+     * Not safe to use off the server thread.
+     */
+    public @Nullable Player getVictimPlayer() {
         return victim.getPlayer();
     }
 
-    public UUID getVictimId() {
+    /** The victim's id. Set for a bot and for a player who has disconnected. */
+    public @NotNull UUID getVictimId() {
         return victim.getUniqueId();
     }
 
-    public String getVictimName() {
+    /** The victim's name. */
+    public @NotNull String getVictimName() {
         return victim.getName();
     }
 
+    /** True when a computer player was splatted. */
     public boolean isVictimBot() {
         return victim.isBot();
     }
 
     /** The victim's team, or null in a free for all. */
-    public Team getVictimTeam() {
+    public @Nullable Team getVictimTeam() {
         return victim.getTeam();
     }
 
     /** Marker, grenade, or mine. */
-    public Weapon getWeapon() {
+    public @NotNull Weapon getWeapon() {
         return weapon;
     }
 
@@ -138,12 +193,30 @@ public final class PaintballKillEvent extends PaintballEvent {
         return shutdown;
     }
 
+    /**
+     * The victim's streak before this death cleared it. 0 when they had none.
+     * {@link #isShutdown()} is this number at or above {@value #SHUTDOWN_STREAK}.
+     */
+    public int getVictimStreak() {
+        return victimStreak;
+    }
+
+    /** Bukkit's list for this event. The same list for every instance. */
     @Override
-    public HandlerList getHandlers() {
+    public @NotNull HandlerList getHandlers() {
         return HANDLERS;
     }
 
-    public static HandlerList getHandlerList() {
+    /**
+     * The list Bukkit finds by reflecting this method. Registering here
+     * listens to kills and to nothing else.
+     */
+    public static @NotNull HandlerList getHandlerList() {
         return HANDLERS;
+    }
+
+    private static int count(int value, @NotNull String label) {
+        if (value < 0) throw new IllegalArgumentException(label + " is negative");
+        return value;
     }
 }

@@ -3,6 +3,7 @@ package ai.resourcepack.addons.paintball.api.event;
 import ai.resourcepack.addons.paintball.api.PaintballParticipant;
 import ai.resourcepack.addons.paintball.game.Mode;
 import ai.resourcepack.addons.paintball.game.Weapon;
+import ai.resourcepack.addons.paintball.team.Paint;
 import ai.resourcepack.addons.paintball.team.Team;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -24,6 +25,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -103,6 +105,7 @@ class PaintballEventTest {
         roster.clear();
 
         assertEquals(Mode.CTF, event.getMode());
+        assertNotSame(roster, event.getPlayers());
         assertEquals(List.of(alex), event.getPlayers());
         assertThrows(UnsupportedOperationException.class, () -> event.getPlayers().clear());
         assertFalse(event.isAsynchronous());
@@ -174,6 +177,114 @@ class PaintballEventTest {
     void flagActionsArePickupDropCaptureAndReturn() {
         assertEquals(List.of("PICKUP", "DROP", "CAPTURE", "RETURN"),
                 java.util.Arrays.stream(PaintballFlagEvent.Action.values()).map(Enum::name).toList());
+    }
+
+    @Test
+    void aDisconnectedPlayerIsNotABot() {
+        UUID id = UUID.randomUUID();
+        PaintballParticipant gone = new PaintballParticipant(null, id, "Alex", false, Team.RED, Paint.RED, 2, 1, 4, 1, 0);
+        PaintballHitEvent event = new PaintballHitEvent("main", "Main", Mode.TEAMS, gone, person("Blair", Team.BLUE),
+                Weapon.MINE, true);
+
+        assertNull(event.getShooterPlayer());
+        assertFalse(event.isShooterBot());
+        assertEquals(id, event.getShooterId());
+        assertEquals("Alex", event.getShooterName());
+        assertEquals(Paint.RED, event.getShooter().getPaint());
+        assertEquals(25, event.getShooter().getAccuracy());
+        assertEquals(0, event.getRedScore());
+        assertEquals(0, event.getSecondsRemaining());
+    }
+
+    @Test
+    void aKillCarriesTheScoreTheClockAndTheVictimStreak() {
+        PaintballParticipant killer = new PaintballParticipant(null, UUID.randomUUID(), "Ace", false, Team.RED,
+                Paint.RED, 8, 1, 20, 8, 0);
+        PaintballParticipant victim = new PaintballParticipant(null, UUID.randomUUID(), "Blair", false, Team.BLUE,
+                Paint.BLUE, 3, 4, 10, 3, 0);
+
+        PaintballKillEvent event = new PaintballKillEvent("main", "Main", Mode.TEAMS, killer, victim, Weapon.MARKER,
+                8, 2, false, true, 5, 8, 3, 42);
+
+        assertEquals(8, event.getRedScore());
+        assertEquals(3, event.getBlueScore());
+        assertEquals(8, event.getScore(Team.RED));
+        assertEquals(3, event.getScore(Team.BLUE));
+        assertEquals(0, event.getScore(null));
+        assertEquals(42, event.getSecondsRemaining());
+        assertEquals(5, event.getVictimStreak());
+        assertEquals(8, event.getKiller().getKills());
+        assertEquals(4, event.getVictim().getDeaths());
+        assertEquals(Paint.RED, event.getKiller().getPaint());
+        assertEquals(40, event.getKiller().getAccuracy());
+        assertEquals(30, event.getVictim().getAccuracy());
+        assertFalse(event.isAsynchronous());
+    }
+
+    @Test
+    void aCapturePublishesThePointAndTheCarriersTotal() {
+        PaintballParticipant carrier = new PaintballParticipant(null, UUID.randomUUID(), "Ace", false, Team.BLUE,
+                Paint.BLUE, 0, 0, 0, 0, 2);
+        PaintballFlagEvent event = new PaintballFlagEvent("main", "Main", Mode.CTF, PaintballFlagEvent.Action.CAPTURE,
+                carrier, Team.RED, 1, 2, 90);
+
+        assertEquals(PaintballFlagEvent.Action.CAPTURE, event.getAction());
+        assertEquals(1, event.getRedScore());
+        assertEquals(2, event.getBlueScore());
+        assertEquals(2, event.getScore(Team.BLUE));
+        assertEquals(2, event.getActor().getCaptures());
+        assertEquals(Paint.BLUE, event.getActor().getPaint());
+        assertEquals(90, event.getSecondsRemaining());
+    }
+
+    @Test
+    void anAbandonedMatchDropsAWinnerItWasHandedAndKeepsTheScore() {
+        PaintballParticipant ace = person("Ace", null);
+        List<PaintballParticipant> roster = new ArrayList<>();
+        roster.add(ace);
+        PaintballMatchEndEvent event = new PaintballMatchEndEvent("main", "Main", Mode.TEAMS, Team.RED, ace, roster,
+                true, 4, 4, 12);
+        roster.clear();
+
+        assertTrue(event.isAbandoned());
+        assertFalse(event.isDraw());
+        assertNull(event.getWinner());
+        assertNull(event.getChampion());
+        assertEquals(List.of(ace), event.getPlayers());
+        assertNotSame(roster, event.getPlayers());
+        assertThrows(UnsupportedOperationException.class, () -> event.getPlayers().add(ace));
+        assertEquals(4, event.getRedScore());
+        assertEquals(4, event.getBlueScore());
+        assertEquals(12, event.getSecondsRemaining());
+    }
+
+    @Test
+    void theBaseEventIsSealedAndHasNoHandlerList() throws Exception {
+        assertTrue(PaintballEvent.class.isSealed());
+        assertEquals(Set.of(PaintballHitEvent.class, PaintballKillEvent.class, PaintballMatchStartEvent.class,
+                PaintballMatchEndEvent.class, PaintballFlagEvent.class),
+                Set.of(PaintballEvent.class.getPermittedSubclasses()));
+        assertThrows(NoSuchMethodException.class, () -> PaintballEvent.class.getDeclaredMethod("getHandlerList"));
+    }
+
+    @Test
+    void blankTextAndNegativeNumbersAreRejected() {
+        PaintballParticipant alex = person("Alex", Team.RED);
+        PaintballParticipant blair = person("Blair", Team.BLUE);
+        assertThrows(IllegalArgumentException.class,
+                () -> new PaintballHitEvent(" ", "Main", Mode.TEAMS, alex, blair, Weapon.MARKER, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PaintballHitEvent("main", " ", Mode.TEAMS, alex, blair, Weapon.MARKER, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PaintballHitEvent("main", "Main", Mode.TEAMS, alex, blair, Weapon.MARKER, true, -1, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PaintballKillEvent("main", "Main", Mode.TEAMS, alex, blair, Weapon.MARKER, -1, 1, false, false));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PaintballParticipant(null, UUID.randomUUID(), " ", false, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PaintballParticipant(null, UUID.randomUUID(), "Alex", false, Team.RED, Paint.RED, 0, -1, 0, 0, 0));
+        assertThrows(NullPointerException.class,
+                () -> new PaintballParticipant(null, null, "Alex", false, null));
     }
 
     @Test
