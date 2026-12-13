@@ -49,7 +49,11 @@ import java.util.UUID;
  * and a hit sends whoever it hit back to a spawn. Everybody there is against
  * everybody else, and none of it counts.
  *
- * Everything runs on the main thread, ticked by {@link GameManager}.
+ * Everything runs on the main thread, ticked by {@link GameManager}. Other
+ * plugins hear it through {@code ai.resourcepack.addons.paintball.api.event}:
+ * a hit, a kill, the moment play begins, the end, and each capture-the-flag
+ * change. With nobody listening, none of that is built or called. A listener
+ * that throws, or a hit with no shooter, does not stop the rest of the tick.
  */
 public final class Game {
     public enum Phase { WAITING, FREEZE, LIVE, ENDED }
@@ -93,6 +97,10 @@ public final class Game {
     final EnumMap<Team, Integer> captures = new EnumMap<>(Team.class);
     /** The kill feed, newest first. */
     final Deque<Kill> feed = new ArrayDeque<>();
+    /** Streak, multi-kill, first blood, and shutdown for the public kill event. */
+    final MatchStreaks streaks = new MatchStreaks();
+    /** The match has already told listeners it ended, so end and an abandoned close do not both speak. */
+    private boolean matchEndFired;
 
     /** One line of the kill feed: who, in what paint, with what. */
     record Kill(String killer, Paint killerPaint, String victim, Paint victimPaint, Weapon weapon, long at) {
@@ -657,7 +665,8 @@ public final class Game {
     /**
      * A hit while practising: whoever it hit is back at a spawn at once, and
      * the kill feed and the HUD say so, as in a match. Nothing is counted
-     * anywhere but the practice HUD.
+     * anywhere but the practice HUD, and the public events stay quiet: this
+     * is not a match.
      */
     private void practiceHit(GamePlayer shooter, GamePlayer victim, Location at, Weapon weapon) {
         if (!victim.alive || victim.left || !enemies(shooter, victim)) return;
@@ -761,6 +770,8 @@ public final class Game {
             captures.put(t, 0);
         }
         feed.clear();
+        streaks.clear();
+        matchEndFired = false;
         winner = null;
         champion = null;
         warnedAt = -1;
@@ -797,6 +808,8 @@ public final class Game {
             unfreeze(p);
             fx.whistle(p);
         }
+        // Play has begun. The countdown itself is not a match start.
+        ApiEvents.matchStart(this);
     }
 
     /** Puts a player at one of their team's spawns, loaded up. */
@@ -931,14 +944,23 @@ public final class Game {
         gp.safeZone = null;
     }
 
-    /** {@code shooter} hit {@code victim}: one hit and they are splatted. */
+    /**
+     * {@code shooter} hit {@code victim}: one hit and they are splatted.
+     * Marker balls, grenades, and mines all arrive here, so the public hit
+     * and kill events fire once, at the moment the paint counts.
+     */
     void hit(GamePlayer shooter, GamePlayer victim, Location at, Weapon weapon) {
+        // A null here is a caller that has lost track of the shot. It must not
+        // abort the rest of the tick, in a match or in practice.
+        if (shooter == null || victim == null || weapon == null) return;
         if (phase == Phase.WAITING) {
             practiceHit(shooter, victim, at, weapon);
             return;
         }
         if (phase != Phase.LIVE || !victim.alive || victim.left || !enemies(shooter, victim)) return;
         if (isProtected(victim)) {
+            // Paint landed, and spawn protection kept them in. A hit, not a kill.
+            ApiEvents.hit(this, shooter, victim, weapon, false);
             fx.protectedHit(at);
             return;
         }
@@ -958,6 +980,12 @@ public final class Game {
         shooter.lastKillPaint = victim.paint;
         shooter.lastKillAt = now;
         shooter.hitUntil = now + settings().hitMarkerTicks;
+
+        // The splat is already counted. Listeners hear the hit, then the kill,
+        // before a carried flag drops and before a limit ends the match.
+        MatchStreaks.Result callout = streaks.kill(shooter.id, victim.id, now);
+        ApiEvents.hit(this, shooter, victim, weapon, true);
+        ApiEvents.kill(this, shooter, victim, weapon, callout);
 
         Player vp = victim.player();
         Player sp = shooter.player();
@@ -1015,6 +1043,8 @@ public final class Game {
         phase = Phase.ENDED;
         endedAt = now;
         timer = settings().endSeconds * 20;
+        // Phase is already over, so a listener that ends the match again does not announce twice.
+        announceMatchEnd(false);
         for (GamePlayer gp : active()) {
             Player p = gp.player();
             if (p == null) continue;
@@ -1087,6 +1117,8 @@ public final class Game {
 
     /** Sends everybody home: {@code /pb stop} in the lobby, the last player leaving, or the plugin going down. */
     void close() {
+        // A live match abandoned here never went through end(), so it has no winner and is not a draw.
+        if (live()) announceMatchEnd(true);
         combat.clear();
         mines.clear();
         flags.clear();
@@ -1116,6 +1148,13 @@ public final class Game {
             broadcast(messages().component("closed"));
             close();
         }
+    }
+
+    /** Tells listeners the match is over, once. {@code abandoned} has no winner and is not a draw. */
+    private void announceMatchEnd(boolean abandoned) {
+        if (matchEndFired) return;
+        matchEndFired = true;
+        ApiEvents.matchEnd(this, abandoned);
     }
 
     // ---- freezing ------------------------------------------------------------------
