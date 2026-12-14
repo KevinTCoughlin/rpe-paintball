@@ -1,6 +1,6 @@
 plugins {
     id 'java'
-    id 'com.gradleup.shadow' version '8.3.5'
+    id 'com.gradleup.shadow' version '8.3.11'
     id 'maven-publish'
 }
 
@@ -85,26 +85,29 @@ def newerFirst = { File a, File b ->
 }
 def engineBuilt = ((engineDir.listFiles() ?: []) as List<File>).findAll { engineVersion(it) != null }.sort(newerFirst).take(1)
 def engineDownloaded = file(".gradle/rp-engine/RPEngine-${ENGINE_VERSION}.jar")
+def enginePart = new File("${engineDownloaded}.part")
+// Read at configuration time. Task actions cannot touch Project (Gradle 9
+// deprecates it, Gradle 10 rejects it).
+def gradleOffline = gradle.startParameter.offline
 
 def downloadEngine = tasks.register('downloadEngine') {
     description = "Downloads RP Engine ${ENGINE_VERSION} to compile against."
     outputs.file(engineDownloaded)
     onlyIf { !engineDownloaded.isFile() }
     doLast {
-        if (gradle.startParameter.offline) {
+        if (gradleOffline) {
             throw new GradleException("RP Engine ${ENGINE_VERSION} is not downloaded yet and Gradle is offline. " +
                     "Run once online, or set ENGINE_JAR to an RP Engine jar.")
         }
-        def part = file("${engineDownloaded}.part")
-        part.parentFile.mkdirs()
+        enginePart.parentFile.mkdirs()
         logger.lifecycle("Downloading ${ENGINE_URL}")
-        URI.create(ENGINE_URL).toURL().withInputStream { input -> part.withOutputStream { it << input } }
-        def sha = java.security.MessageDigest.getInstance('SHA-256').digest(part.bytes).encodeHex().toString()
+        URI.create(ENGINE_URL).toURL().withInputStream { input -> enginePart.withOutputStream { it << input } }
+        def sha = java.security.MessageDigest.getInstance('SHA-256').digest(enginePart.bytes).encodeHex().toString()
         if (sha != ENGINE_SHA256) {
-            part.delete()
+            enginePart.delete()
             throw new GradleException("${ENGINE_URL} has SHA-256 ${sha}, expected ${ENGINE_SHA256}. Not using it.")
         }
-        java.nio.file.Files.move(part.toPath(), engineDownloaded.toPath(),
+        java.nio.file.Files.move(enginePart.toPath(), engineDownloaded.toPath(),
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }
@@ -141,6 +144,9 @@ dependencies {
     implementation 'ai.resourcepack:common:0.8.1'
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.0'
+    // Gradle 9 no longer supplies the JUnit Platform launcher. 1.11.0 is the
+    // platform release that junit-jupiter 5.11.0 runs on.
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.0'
     // Loadout's marker components are chosen without a server, but the class
     // itself mentions Bukkit (the cooldown key is built as it loads).
     testImplementation 'org.spigotmc:spigot-api:1.21.4-R0.1-SNAPSHOT'
@@ -150,19 +156,23 @@ test {
     useJUnitPlatform()
 }
 
+def engineEnvFile = engineEnv ? file(engineEnv) : null
 tasks.register('checkEngineJar') {
     doFirst {
-        if (engineEnv && !file(engineEnv).isFile()) {
+        if (engineEnvFile != null && !engineEnvFile.isFile()) {
             throw new GradleException("ENGINE_JAR is ${engineEnv}, and there is no file there.")
         }
     }
 }
 compileJava.dependsOn checkEngineJar
 
+// plugin.yml's version is this project's. Captured here so processResources
+// does not call Project at execution time.
+def pluginVersion = version.toString()
 processResources {
-    inputs.property('version', project.version)
+    inputs.property('version', pluginVersion)
     filesMatching('plugin.yml') {
-        expand(version: project.version)
+        expand(version: pluginVersion)
     }
 }
 
