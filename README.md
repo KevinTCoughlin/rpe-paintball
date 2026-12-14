@@ -222,9 +222,9 @@ and `publishToMavenLocal` are in [docs/EVENT_API.md](docs/EVENT_API.md).
 ./gradlew build        # build/libs/RPE-paintball-<version>.jar
 ```
 
-Gradle 8.10.2 needs a JDK it can run on: 17 or 21 work, 24 does not. If your
-default `java` is newer, `JAVA_HOME=/path/to/jdk-21 ./gradlew build`. The jar
-itself targets Java 21 through a toolchain Gradle downloads on its own.
+Gradle 9.9.4 runs on JDK 17 through 27, including 25. The jar itself targets
+Java 21 through a toolchain Gradle downloads on its own, so it loads on a
+Java 21 server and on Paper 26.3 (Java 25).
 
 RP Engine is compile-only (the server already has it). The build uses, in order:
 
