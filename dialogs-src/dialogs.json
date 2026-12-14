@@ -39,7 +39,7 @@
                     "align": "center",
                     "scale": 1,
                     "w": "grow",
-                    "color": "{pb_title_colour}"
+                    "color": "#ffffff"
                   },
                   {
                     "text": "{pb_time}  ·  {pb_map}",
@@ -361,7 +361,7 @@
                     "align": "center",
                     "scale": 1,
                     "w": "grow",
-                    "color": "{pb_title_colour}"
+                    "color": "#ffffff"
                   },
                   {
                     "text": "{pb_time}  ·  {pb_map}",
@@ -689,7 +689,7 @@
                     "align": "center",
                     "scale": 1,
                     "w": "grow",
-                    "color": "{pb_title_colour}"
+                    "color": "#ffffff"
                   },
                   {
                     "text": "{pb_time}  ·  {pb_mode}",
