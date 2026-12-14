@@ -51,17 +51,10 @@ public final class Scoreboard {
             case WAITING -> game.played() ? "scoreboard-last" : "scoreboard-live";
             default -> "scoreboard-live";
         };
-        // The heading's colour is a value too: the dialog draws {pb_title_colour}.
-        String colour = switch (key) {
-            case "scoreboard-victory" -> "#ffd23f";
-            case "scoreboard-defeat" -> "#ff4655";
-            default -> "#ffffff";
-        };
         var m = plugin.messages();
         Mode mode = game.mode();
         Map<String, String> values = new HashMap<>();
         values.put("pb_title", m.plain(key));
-        values.put("pb_title_colour", colour);
         values.put("pb_time", game.clockText());
         values.put("pb_map", game.arena().name().toUpperCase());
         values.put("pb_mode", m.plain("mode-" + mode.id()));
