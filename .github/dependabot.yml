@@ -1,0 +1,38 @@
+version: 2
+registries:
+  # Spigot, PlaceholderAPI and ai.resourcepack:common are not on Maven Central.
+  # Dependabot's Gradle job fails to resolve them unless these public
+  # repositories are declared. No credentials: each allows anonymous reads.
+  spigot-snapshots:
+    type: maven-repository
+    url: https://hub.spigotmc.org/nexus/content/repositories/snapshots/
+  extendedclip-releases:
+    type: maven-repository
+    url: https://repo.extendedclip.com/releases/
+  resourcepack-ai:
+    type: maven-repository
+    url: https://repo.resourcepack.ai
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: /
+    registries:
+      - spigot-snapshots
+      - extendedclip-releases
+      - resourcepack-ai
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      gradle:
+        patterns: ["*"]
